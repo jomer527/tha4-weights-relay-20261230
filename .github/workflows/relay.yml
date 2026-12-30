@@ -19,15 +19,31 @@ jobs:
           unzip -l /tmp/tha4-models.zip
           mkdir -p /tmp/tha4
           unzip -j -o /tmp/tha4-models.zip '*.pt' -d /tmp/tha4
-          ls -la /tmp/tha4
+          find /tmp/tha4 -maxdepth 1 -type f -printf '%f %s\n' | sort
       - name: Create release and upload weights
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          missing=0
           for f in body_morpher eyebrow_decomposer eyebrow_morphing_combiner face_morpher upscaler; do
-            test -s "/tmp/tha4/${f}.pt"
+            if [ ! -s "/tmp/tha4/${f}.pt" ]; then
+              echo "::error::Missing or empty ${f}.pt"
+              missing=1
+            fi
           done
-          if ! gh release view tha4-models >/dev/null 2>&1; then
-            gh release create tha4-models /tmp/tha4/*.pt -t "THA4 mode_07 weights (official)" -n "Official THA4 mode_07 pretrained weights downloaded from the author's Dropbox link. License: CC BY-NC 4.0. Source: https://github.com/pkhungurn/talking-head-anime-4-demo"
+          if [ "$missing" -ne 0 ]; then
+            listing=$(find /tmp/tha4 -maxdepth 1 -type f -printf '%f ' | cut -c1-500)
+            echo "::error::Files present in /tmp/tha4: ${listing}"
+            exit 1
           fi
+          set -e
+          if ! gh release view tha4-models >/dev/null 2>&1; then
+            if ! gh release create tha4-models /tmp/tha4/*.pt -t "THA4 mode_07 weights (official)" -n "Official THA4 mode_07 pretrained weights downloaded from the author's Dropbox link. License: CC BY-NC 4.0. Source: https://github.com/pkhungurn/talking-head-anime-4-demo" 2>/tmp/gh.err; then
+              msg=$(tr '\n' ' ' < /tmp/gh.err | cut -c1-700)
+              echo "::error::gh release create failed: ${msg}"
+              exit 1
+            fi
+          fi
+          gh release view tha4-models --json tagName,assets
